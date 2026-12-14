@@ -267,6 +267,30 @@ export default class ActivateLinuxPreferences extends ExtensionPreferences {
                 _('Whether to be visible when the screen is locked')
             )
         );
+
+        const oledIntervalRow = spinRow(
+            settings,
+            'oled-shift-interval-seconds',
+            _('OLED Shift Interval (seconds)'),
+            {lower: 10, upper: 3600, step: 10}
+        );
+        const syncOledSensitivity = () => {
+            oledIntervalRow.sensitive = settings.get_boolean('enable-oled-mode');
+        };
+        settings.connect('changed::enable-oled-mode', syncOledSensitivity);
+        syncOledSensitivity();
+
+        group.add(
+            switchRow(
+                settings,
+                'enable-oled-mode',
+                _('Enable OLED Mode'),
+                _(
+                    'Periodically shifts the watermark a few pixels inward; reduces, but does not guarantee prevention of, OLED burn-in'
+                )
+            )
+        );
+        group.add(oledIntervalRow);
         group.add(
             new ShortcutSettingWidget(
                 settings,

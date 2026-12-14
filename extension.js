@@ -39,6 +39,22 @@ const Update = {
     REBUILD: 3, // ...and recreate or reparent them.
 };
 
+/**
+ * Inward offset magnitudes (px) cycled through in OLED mode, in snake order.
+ * Maximum excursion is 8 px on each axis.
+ */
+const OLED_OFFSET_CYCLE = [
+    [0, 0],
+    [4, 0],
+    [8, 0],
+    [8, 4],
+    [4, 4],
+    [0, 4],
+    [0, 8],
+    [4, 8],
+    [8, 8],
+];
+
 /** The cheapest update level that each settings key needs. */
 const KEY_UPDATE_LEVEL = new Map([
     ['pos-x', Update.POSITION],
@@ -94,6 +110,8 @@ export default class ActivateLinuxExtension extends Extension {
         this._updateTimeoutId = 0;
         this._pendingLevel = 0;
         this._keybindingAdded = false;
+        this._oledStep = 0;
+        this._oledTimeoutId = 0;
 
         this._osName = GLib.get_os_info('PRETTY_NAME') ?? GLib.get_os_info('NAME') ?? 'Linux';
         this._kernelVersion = 'Unknown kernel';
@@ -113,6 +131,24 @@ export default class ActivateLinuxExtension extends Extension {
         });
 
         this._settingsChangedId = this._settings.connect('changed', (_settings, key) => {
+            if (key === 'enable-oled-mode') {
+                if (this._settings.get_boolean('enable-oled-mode')) {
+                    this._oledStep = 0;
+                    this._startOledTimer();
+                } else {
+                    this._stopOledTimer();
+                    this._oledStep = 0;
+                }
+                this._scheduleUpdate(Update.POSITION);
+                return;
+            }
+
+            if (key === 'oled-shift-interval-seconds') {
+                // Restarting preserves the current cycle step.
+                if (this._settings.get_boolean('enable-oled-mode')) this._startOledTimer();
+                return;
+            }
+
             const level = KEY_UPDATE_LEVEL.get(key);
             if (level) this._scheduleUpdate(level);
         });
@@ -125,6 +161,7 @@ export default class ActivateLinuxExtension extends Extension {
         });
 
         this._syncKeybinding();
+        this._startOledTimer();
         this._update(Update.REBUILD);
     }
 
@@ -138,6 +175,9 @@ export default class ActivateLinuxExtension extends Extension {
             this._updateTimeoutId = 0;
         }
         this._pendingLevel = 0;
+
+        this._stopOledTimer();
+        this._oledStep = 0;
 
         this._cancellable?.cancel();
         this._cancellable = null;
@@ -161,6 +201,28 @@ export default class ActivateLinuxExtension extends Extension {
 
         this._destroyContainers();
         this._settings = null;
+    }
+
+    /** Start the OLED shift timer, replacing any existing one. */
+    _startOledTimer() {
+        this._stopOledTimer();
+
+        if (!this._settings?.get_boolean('enable-oled-mode')) return;
+
+        const interval = Math.max(1, this._settings.get_int('oled-shift-interval-seconds'));
+        this._oledTimeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, interval, () => {
+            this._oledStep = (this._oledStep + 1) % OLED_OFFSET_CYCLE.length;
+            this._scheduleUpdate(Update.POSITION);
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    /** Stop the OLED shift timer if one is running. */
+    _stopOledTimer() {
+        if (!this._oledTimeoutId) return;
+
+        GLib.source_remove(this._oledTimeoutId);
+        this._oledTimeoutId = 0;
     }
 
     /** Keep keybindings active only when the session is unlocked. */
@@ -422,6 +484,14 @@ export default class ActivateLinuxExtension extends Extension {
         const atTop = corner === 'top-left' || corner === 'top-right';
         const atLeft = corner === 'top-left' || corner === 'bottom-left';
 
+        const oledEnabled = this._settings.get_boolean('enable-oled-mode');
+        const [oledMagX, oledMagY] = oledEnabled
+            ? OLED_OFFSET_CYCLE[this._oledStep % OLED_OFFSET_CYCLE.length]
+            : [0, 0];
+        // Inward is away from the configured corner's edges.
+        const oledDx = atLeft ? oledMagX : -oledMagX;
+        const oledDy = atTop ? oledMagY : -oledMagY;
+
         for (const {container, monitorIndex} of this._containers) {
             const monitor = Main.layoutManager.monitors[monitorIndex];
             if (!monitor) continue;
@@ -429,8 +499,15 @@ export default class ActivateLinuxExtension extends Extension {
             const [, width] = container.get_preferred_width(-1);
             const [, height] = container.get_preferred_height(width);
 
-            const x = atLeft ? monitor.x + posX : monitor.x + monitor.width - width - posX;
-            const y = atTop ? monitor.y + posY : monitor.y + monitor.height - height - posY;
+            let x = atLeft ? monitor.x + posX : monitor.x + monitor.width - width - posX;
+            let y = atTop ? monitor.y + posY : monitor.y + monitor.height - height - posY;
+
+            if (oledEnabled) {
+                const maxX = Math.max(monitor.x, monitor.x + monitor.width - width);
+                const maxY = Math.max(monitor.y, monitor.y + monitor.height - height);
+                x = Math.min(Math.max(x + oledDx, monitor.x), maxX);
+                y = Math.min(Math.max(y + oledDy, monitor.y), maxY);
+            }
 
             container.set_position(Math.round(x), Math.round(y));
         }
