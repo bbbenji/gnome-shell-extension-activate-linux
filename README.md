@@ -11,6 +11,7 @@ A GNOME extension that adds an "Activate Linux" watermark to your desktop, inspi
 - Customizable positioning (Corner selection, X and Y margins)
 - Multi-monitor support (Primary only, all monitors, or specific monitor index)
 - Display mode options (Show on desktop background only, overlay on top of all windows, and show on lock screen)
+- Optional OLED mode that periodically shifts the watermark a few pixels inward, helping spread static-image aging on OLED/AMOLED displays
 - Custom keyboard shortcut support to toggle window overlay mode (default: `<Super><Alt>w`)
 - Works on both X11 and Wayland
 
@@ -87,6 +88,8 @@ You can use the following dynamic placeholders in your messages (they are case-i
 
 - **Show over all windows**: When enabled, the watermark overlays all open windows. When disabled, it stays on the desktop background.
 - **Show on Lock Screen**: When enabled, the watermark is visible when the screen is locked.
+- **Enable OLED Mode** (`enable-oled-mode`, default: `false`): When enabled, the watermark periodically shifts a few pixels inward (away from the configured corner's edges, clamped inside the monitor) and cycles through the offset positions before returning to its base position. Turning it off stops movement and returns the watermark to its exact configured position. This reduces — does not guarantee prevention of — burn-in / static-image aging on OLED displays.
+- **OLED Shift Interval** (`oled-shift-interval-seconds`, default: `300` seconds): How often the watermark hops to the next inward offset while OLED mode is enabled. The maximum excursion is 8 px.
 - **Toggle overlay shortcut**: A customizable keyboard shortcut to quickly toggle the "Show over all windows" behavior (default: `<Super><Alt>w`).
 
 ### Monitors
